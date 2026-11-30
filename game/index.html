@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOTHLIGHT — Feed the Flame, Survive the Hollow</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #10140c; height: 100%; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    image-rendering: auto;
+    background: #1d2f24;
+    cursor: crosshair;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+<script type="module">
+  import { boot } from './src/main.js';
+  import { stageShot } from './src/shots.js';
+  import { drawGame, newGame, stepGame, SCREEN_PLAY } from './src/main.js';
+  import { nearestNode } from './src/world.js';
+
+  const canvas = document.getElementById('game');
+  const params = new URLSearchParams(location.search);
+  const shot = params.get('shot');
+  const errors = [];
+  window.addEventListener('error', (e) => errors.push(String(e.message)));
+  if (params.get('selftest')) {
+    // A scripted 45-second playthrough, for local validation only: it drives
+    // the real rules with synthetic input and reports what happened.
+    const game = newGame(42);
+    game.screen = SCREEN_PLAY;
+    const input = { keys: new Set(), pressed: new Set(), clicked: false, mouseX: 0, mouseY: 0, clickX: 0, clickY: 0 };
+    const STEP = 1 / 60;
+    let built = false;
+    const trace = [];
+    for (let f = 0; f < 9000; f += 1) {
+      const p = game.player;
+      input.keys.clear();
+      input.pressed.clear();
+      input.clicked = false;
+      const node = nearestNode(game.world, p.x, p.y, 400);
+      if (node) {
+        const dx = node.x - p.x;
+        const dy = node.y - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 60) {
+          if (dx > 10) input.keys.add('d');
+          if (dx < -10) input.keys.add('a');
+          if (dy > 10) input.keys.add('s');
+          if (dy < -10) input.keys.add('w');
+        } else if (!p.gatherTarget) {
+          // One click starts the gather; clicking again would restart it.
+          input.clicked = true;
+          input.clickX = node.x - (p.x - 640);
+          input.clickY = node.y - (p.y - 360);
+          input.mouseX = input.clickX;
+          input.mouseY = input.clickY;
+        }
+        if (f % 300 === 0) trace.push({ f, x: Math.round(p.x), y: Math.round(p.y), node: node.kind, dist: Math.round(d), target: p.gatherTarget ? p.gatherTarget.kind : null, enemies: game.enemies.length });
+      }
+      // Swing the lantern when something closes in.
+      for (const e of game.enemies) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) < 130) { input.pressed.add(' '); break; }
+      }
+      if (!built && p.inventory.wood >= 3 && p.inventory.stone >= 2) {
+        input.pressed.add('1');
+        input.clicked = true;
+        input.clickX = 640 + 60;
+        input.clickY = 360 + 60;
+        input.mouseX = input.clickX;
+        input.mouseY = input.clickY;
+        built = true;
+      }
+      if (p.hunger < 50 && p.inventory.berry > 0) input.pressed.add('e');
+      if (game.screen !== SCREEN_PLAY) break;
+      stepGame(game, input, STEP);
+    }
+    document.body.textContent = JSON.stringify({
+      screen: game.screen,
+      day: game.day,
+      time: Math.round(game.time),
+      health: Math.round(game.player.health),
+      hunger: Math.round(game.player.hunger),
+      flame: Math.round(game.player.flame),
+      inventory: game.player.inventory,
+      structures: game.world.structures.length,
+      enemies: game.enemies.length,
+      gathered: game.player.gathered,
+      built: game.player.built,
+      trace,
+      errors,
+    });
+    document.title = 'selftest-done';
+  } else if (shot) {
+    // A staged screenshot: one deterministic frame, no loop, no input.
+    const mouse = { x: 0, y: 0 };
+    const game = stageShot(shot, mouse);
+    const input = { keys: new Set(), pressed: new Set(), clicked: false, mouseX: mouse.x, mouseY: mouse.y };
+    drawGame(canvas.getContext('2d'), game, input);
+    document.title = 'shot-ready';
+  } else {
+    boot(canvas);
+  }
+</script>
+</body>
+</html>
